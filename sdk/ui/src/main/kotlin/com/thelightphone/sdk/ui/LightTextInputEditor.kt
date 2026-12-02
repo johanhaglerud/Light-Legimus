@@ -61,6 +61,7 @@ fun LightTextInputEditor(
     singleLine: Boolean = false,
     initialCaps: Boolean = false,
     editorKey: Any = remember { Any() },
+    obscureText: Boolean = false,
 ) {
     val currentOnSubmit by rememberUpdatedState(onSubmit)
     val hapticsEnabled = LocalHapticsEnabled.current
@@ -95,6 +96,7 @@ fun LightTextInputEditor(
         rightBottomBarItem,
         showBackButton,
         singleLine,
+        obscureText,
     )
 }
 
@@ -119,6 +121,7 @@ fun LightTextInputEditor(
     rightBottomBarItem: LightBottomBarItem? = null,
     showBackButton: Boolean = true,
     singleLine: Boolean = false,
+    obscureText: Boolean = false,
 ) {
     val colors = LightThemeTokens.colors
     val inputStyle = lightInputTextStyle()
@@ -168,7 +171,7 @@ fun LightTextInputEditor(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     BasicText(
-                        text = state.text.toString(),
+                        text = if (obscureText) "•".repeat(state.text.length) else state.text.toString(),
                         style = inputStyle,
                         onTextLayout = { textLayout = it },
                         maxLines = if (singleLine) 1 else Int.MAX_VALUE,

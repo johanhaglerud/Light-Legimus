@@ -49,7 +49,8 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                 LightTextInputEditor(
                     title = when (page) { Page.InputEndpoint -> "Tjänsteadress"; Page.InputUsername -> "Användarnamn"; else -> "Lösenord" },
                     state = input, keyboardOptionsFlow = rememberKeyboardOptions(), singleLine = true,
-                    initialCaps = false, submitLabel = "SPARA", onBack = { viewModel.onBackPressed() },
+                    initialCaps = false, obscureText = page == Page.InputPassword,
+                    submitLabel = "SPARA", onBack = { viewModel.onBackPressed() },
                     onSubmit = { value ->
                         when (page) {
                             Page.InputEndpoint -> viewModel.endpoint.value = value.toString()
