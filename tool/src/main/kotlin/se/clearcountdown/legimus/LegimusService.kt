@@ -12,17 +12,19 @@ import java.net.URL
 data class Book(val id: String, val title: String, val author: String)
 
 class LegimusService {
-    private var cookie: String? = null
+    private val cookies = linkedMapOf<String, String>()
 
     suspend fun bookshelf(endpoint: String, username: String, password: String): List<Book> = withContext(Dispatchers.IO) {
         require(endpoint.startsWith("https://")) { "Använd en säker tjänsteadress (https)." }
         val uri = URI(endpoint)
         require(uri.host != null && uri.userInfo == null) { "Ogiltig tjänsteadress." }
+        cookies.clear()
         val login = call(endpoint, "logOn", "<username>${escape(username)}</username><password>${escape(password)}</password>")
         if (login.first("logOnResult") != "true") error("Inloggningen misslyckades. Kontrollera dina uppgifter.")
-        // Both calls are part of DODP v1 session initialization.
-        call(endpoint, "setReadingSystemAttributes", "<readingSystemAttributes><manufacturer>Light Phone</manufacturer><model>Light Phone III</model><version>0.1.0</version><config><supportsMultipleSelections>false</supportsMultipleSelections><preferredUILanguage>sv</preferredUILanguage><supportedContentFormats><contentFormat>ANSI/NISO Z39.86-2005</contentFormat></supportedContentFormats><supportedMimeTypes><mimeType type=\"audio/mpeg\"/></supportedMimeTypes><supportedInputTypes><input type=\"TEXT_ALPHANUMERIC\"/></supportedInputTypes><requiresAudioLabels>false</requiresAudioLabels></config></readingSystemAttributes>")
+        // DODP v1 requires service attributes before reading-system attributes.
         call(endpoint, "getServiceAttributes", "")
+        val attributes = call(endpoint, "setReadingSystemAttributes", "<readingSystemAttributes><manufacturer>Light Phone</manufacturer><model>Light Phone III</model><version>0.1.0</version><config><supportsMultipleSelections>false</supportsMultipleSelections><preferredUILanguage>sv</preferredUILanguage><supportedContentFormats><contentFormat>ANSI/NISO Z39.86-2005</contentFormat></supportedContentFormats><supportedMimeTypes><mimeType type=\"audio/mpeg\"/></supportedMimeTypes><supportedInputTypes><input type=\"TEXT_ALPHANUMERIC\"/></supportedInputTypes><requiresAudioLabels>false</requiresAudioLabels></config></readingSystemAttributes>")
+        if (attributes.first("setReadingSystemAttributesResult") != "true") error("Tjänsten accepterade inte spelarens inställningar.")
         val result = call(endpoint, "getContentList", "<id>issued</id><firstItem>0</firstItem><lastItem>-1</lastItem>")
         result.books()
     }
@@ -35,12 +37,16 @@ class LegimusService {
             readTimeout = 20000
             doOutput = true
             setRequestProperty("Content-Type", "text/xml; charset=utf-8")
-            setRequestProperty("SOAPAction", "\"http://www.daisy.org/ns/daisy-online/$operation\"")
-            cookie?.let { setRequestProperty("Cookie", it) }
+            setRequestProperty("SOAPAction", "\"/$operation\"")
+            if (cookies.isNotEmpty()) setRequestProperty("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            connection.getHeaderField("Set-Cookie")?.substringBefore(';')?.let { cookie = it }
+            connection.headerFields.entries.filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
+                .flatMap { it.value.orEmpty() }.forEach { header ->
+                    val pair = header.substringBefore(';').split('=', limit = 2)
+                    if (pair.size == 2 && pair[0].isNotBlank()) cookies[pair[0]] = pair[1]
+                }
             val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
             val root = stream?.use { parse(it) } ?: error("Tjänsten svarade inte.")
             root.find("Fault")?.let { error(it.first("faultstring") ?: "DAISY Online-fel") }

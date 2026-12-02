@@ -4,9 +4,9 @@ A small Light Phone III app for a DAISY Online bookshelf. The home screen lists 
 
 ## Current scope
 
-The app connects to a DAISY Online Delivery Protocol v1 SOAP endpoint, logs in, initializes a session, and requests the `issued` content list. Enter the service's HTTPS endpoint, username and password under **Inställningar → Logga in**. The password stays in memory only for the login request and is cleared after success. Text size is saved locally.
+The app connects to MTM's DAISY Online endpoint at `https://dod.mtm.se/dodServices/`, logs in, initializes a session, and requests the `issued` content list. Enter a Legimus username and password under **Inställningar → Logga in**. The endpoint can be edited if MTM changes it. The password is not saved to local storage and is cleared from the view model after success. Text size is saved locally.
 
-A verified Legimus DAISY Online endpoint is not yet available in this repository. The app therefore asks for the endpoint rather than guessing it. Bookshelf items show title and author where provided. The book detail screen currently shows metadata only; DAISY download and playback are not yet implemented.
+The endpoint and SOAP behavior came from MTM integration information supplied for this project. The SOAP action names and session initialization sequence follow the [official DAISY Online v1 WSDL](https://www.daisy.org/projects/daisy-online-delivery/do-wsdl-10.wsdl) and [protocol specification](https://daisy.org/activities/standards/dodp/specification-for-the-daisy-online-delivery-protocol-v1/). Bookshelf items show title and author where provided. The book detail screen currently shows metadata only; DAISY download and playback are not yet implemented. Login with a real Legimus account still needs device testing.
 
 ## Build
 

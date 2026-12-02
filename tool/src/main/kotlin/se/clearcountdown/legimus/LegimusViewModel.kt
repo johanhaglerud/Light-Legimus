@@ -24,7 +24,7 @@ class LegimusViewModel(private val data: DataStore<Preferences>) : LightViewMode
     val loading = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
     val signedIn = MutableStateFlow(false)
-    val endpoint = MutableStateFlow("")
+    val endpoint = MutableStateFlow("https://dod.mtm.se/dodServices/")
     val username = MutableStateFlow("")
     val password = MutableStateFlow("")
 
