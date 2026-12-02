@@ -20,7 +20,28 @@ jobs:
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Build debug APK
         run: ./gradlew -DlightSdk.toolOnly=true :tool:assembleDebug
+      - name: Capture app screens in Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install tool/build/outputs/apk/debug/tool-debug.apk
+            adb shell am start -n se.clearcountdown.legimus/com.thelightphone.sdk.LightActivity
+            sleep 8
+            mkdir -p screenshots
+            adb shell screencap -p /sdcard/legimus-home.png
+            adb pull /sdcard/legimus-home.png screenshots/home.png
+            adb shell input tap 965 85
+            sleep 2
+            adb shell screencap -p /sdcard/legimus-settings.png
+            adb pull /sdcard/legimus-settings.png screenshots/settings.png
       - uses: actions/upload-artifact@v4
         with:
           name: light-legimus-debug
           path: tool/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: light-legimus-screenshots
+          path: screenshots/*.png
