@@ -1,0 +1,87 @@
+package se.clearcountdown.legimus
+
+import android.util.Xml
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.xmlpull.v1.XmlPullParser
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+
+/** A small DAISY Online Delivery Protocol v1 bookshelf client. */
+data class Book(val id: String, val title: String, val author: String)
+
+class LegimusService {
+    private var cookie: String? = null
+
+    suspend fun bookshelf(endpoint: String, username: String, password: String): List<Book> = withContext(Dispatchers.IO) {
+        require(endpoint.startsWith("https://")) { "Använd en säker tjänsteadress (https)." }
+        val uri = URI(endpoint)
+        require(uri.host != null && uri.userInfo == null) { "Ogiltig tjänsteadress." }
+        val login = call(endpoint, "logOn", "<username>${escape(username)}</username><password>${escape(password)}</password>")
+        if (login.first("logOnResult") != "true") error("Inloggningen misslyckades. Kontrollera dina uppgifter.")
+        // Both calls are part of DODP v1 session initialization.
+        call(endpoint, "setReadingSystemAttributes", "<readingSystemAttributes><manufacturer>Light Phone</manufacturer><model>Light Phone III</model><version>0.1.0</version><config><supportsMultipleSelections>false</supportsMultipleSelections><preferredUILanguage>sv</preferredUILanguage><supportedContentFormats><contentFormat>ANSI/NISO Z39.86-2005</contentFormat></supportedContentFormats><supportedMimeTypes><mimeType type=\"audio/mpeg\"/></supportedMimeTypes><supportedInputTypes><input type=\"TEXT_ALPHANUMERIC\"/></supportedInputTypes><requiresAudioLabels>false</requiresAudioLabels></config></readingSystemAttributes>")
+        call(endpoint, "getServiceAttributes", "")
+        val result = call(endpoint, "getContentList", "<id>issued</id><firstItem>0</firstItem><lastItem>-1</lastItem>")
+        result.books()
+    }
+
+    private fun call(endpoint: String, operation: String, args: String): XmlNode {
+        val body = """<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><$operation xmlns="http://www.daisy.org/ns/daisy-online/">$args</$operation></soap:Body></soap:Envelope>"""
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "text/xml; charset=utf-8")
+            setRequestProperty("SOAPAction", "\"http://www.daisy.org/ns/daisy-online/$operation\"")
+            cookie?.let { setRequestProperty("Cookie", it) }
+        }
+        try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            connection.getHeaderField("Set-Cookie")?.substringBefore(';')?.let { cookie = it }
+            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val root = stream?.use { parse(it) } ?: error("Tjänsten svarade inte.")
+            root.find("Fault")?.let { error(it.first("faultstring") ?: "DAISY Online-fel") }
+            if (connection.responseCode !in 200..299) error("Tjänsten svarade med ${connection.responseCode}.")
+            return root
+        } finally { connection.disconnect() }
+    }
+}
+
+private fun escape(value: String) = value.replace("&", "&amp;").replace("<", "&lt;")
+    .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+
+private data class XmlNode(val name: String, val attributes: Map<String, String> = emptyMap(), val children: MutableList<XmlNode> = mutableListOf(), var text: String = "") {
+    fun find(target: String): XmlNode? = if (name == target) this else children.firstNotNullOfOrNull { it.find(target) }
+    fun first(target: String): String? = find(target)?.text?.trim()?.ifBlank { null }
+    fun books(): List<Book> {
+        val items = mutableListOf<XmlNode>()
+        fun visit(node: XmlNode) { if (node.name == "contentItem") items += node else node.children.forEach(::visit) }
+        visit(this)
+        return items.mapNotNull { item ->
+            val id = item.attributes["id"] ?: item.first("id") ?: item.first("contentID") ?: return@mapNotNull null
+            Book(id, item.find("label")?.first("text") ?: item.first("title") ?: id, item.first("creator") ?: item.first("author") ?: "")
+        }.distinctBy { it.id }
+    }
+}
+
+private fun parse(stream: java.io.InputStream): XmlNode {
+    val parser = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true); setInput(stream, "UTF-8") }
+    val root = XmlNode("root")
+    val stack = mutableListOf(root)
+    while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+        when (parser.eventType) {
+            XmlPullParser.START_TAG -> {
+                val node = XmlNode(parser.name, (0 until parser.attributeCount).associate { parser.getAttributeName(it) to parser.getAttributeValue(it) })
+                stack.last().children += node
+                stack += node
+            }
+            XmlPullParser.TEXT -> stack.last().text += parser.text
+            XmlPullParser.END_TAG -> if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        }
+        parser.next()
+    }
+    return root
+}
