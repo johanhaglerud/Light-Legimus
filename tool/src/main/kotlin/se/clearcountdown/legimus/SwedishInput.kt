@@ -2,7 +2,6 @@ package se.clearcountdown.legimus
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.edit
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +42,7 @@ fun SwedishInput(
             Key(if (symbols) "ABC" else "123", Modifier.weight(1f)) { symbols = !symbols }
             Key("⇧", Modifier.weight(1f)) { capitals = !capitals }
             Key("MELLANSLAG", Modifier.weight(3f)) { state.edit { append(" ") } }
-            Key("⌫", Modifier.weight(1f)) { state.edit { if (length > 0) delete(length - 1, length) } }
+            Key("⌫", Modifier.weight(1f)) { state.edit { if (length > 0) replace(length - 1, length, "") } }
         }
         LightBottomBar(items = listOf(LightBarButton.Text("SPARA", onClick = { onSave(state.text.toString()) })))
     }
