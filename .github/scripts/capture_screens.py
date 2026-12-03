@@ -34,6 +34,15 @@ def shot(name):
     (OUT / (name+'.png')).write_bytes(adb('exec-out', 'screencap', '-p'))
     print('Captured', name, flush=True)
 
+def dismiss_full_screen_tip():
+    for node in nodes():
+        if node.get('text') == 'GOT IT':
+            b = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+            if len(b) == 4:
+                adb('shell', 'input', 'tap', str((b[0]+b[2])//2), str((b[1]+b[3])//2))
+                time.sleep(1)
+            return
+
 def type_swedish(value):
     symbols = capitals = False
     for char in value:
@@ -54,6 +63,7 @@ def main():
     adb('shell', 'monkey', '-p', 'se.clearcountdown.legimus', '1')
     print('App launched', flush=True)
     time.sleep(4)
+    dismiss_full_screen_tip()
     shot('01-bokhylla-utan-inloggning')
     tap('Inställningar')
     shot('02-installningar')
