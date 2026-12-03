@@ -77,6 +77,10 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, contentDescription = "Tillbaka", onClick = {
                         if (!viewModel.onBackPressed()) goBack()
                     }),
+                    rightButton = if (page == Page.Shelf) LightBarButton.LightIcon(
+                        icon = LightIcons.SETTINGS, contentDescription = "Inställningar",
+                        onClick = { viewModel.page.value = Page.Settings },
+                    ) else null,
                     center = LightTopBarCenter.Text(when (page) {
                         Page.Shelf -> "Legimus"; Page.Settings -> "Inställningar"; Page.TextSize -> "Textstorlek"
                         Page.ChapterLevel -> "Navigeringsnivå"; Page.Login -> "Logga in"; Page.Manage -> "Hantera böcker"
@@ -176,9 +180,6 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     }
                 }
                 when (page) {
-                    Page.Shelf -> LightBottomBar(items = listOf(LightBarButton.LightIcon(
-                        icon = LightIcons.SETTINGS, contentDescription = "Inställningar", onClick = { viewModel.page.value = Page.Settings },
-                    )))
                     Page.Book -> LightBottomBar(items = listOf(LightBarButton.Text(
                         if (loading) "ÖPPNAR…" else "SPELA", enabled = !loading, onClick = viewModel::play,
                     )))
