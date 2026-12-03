@@ -54,6 +54,17 @@ jobs:
         with:
           name: legimus-screenshots
           path: screenshots/*.png
+      - name: Publish demo screenshots
+        if: success()
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/legimus-screens"
+          cd "$RUNNER_TEMP/legimus-screens"
+          git switch --orphan screenshots/v0.3.0
+          git rm -rf .
+          cp "$GITHUB_WORKSPACE"/screenshots/*.png .
+          git add '*.png'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish Legimus 0.3.0 demo screens'
+          git push origin HEAD:refs/heads/screenshots/v0.3.0 --force
 
   publish-test-apk:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/legimus-daisy-navigation'
