@@ -58,6 +58,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                         title = when (page) { Page.InputUsername -> "Användarnamn"; Page.InputPassword -> "Lösenord"; else -> "Sök böcker" },
                         state = rememberTextFieldState(when (page) { Page.InputUsername -> viewModel.username.value; Page.InputPassword -> viewModel.password.value; else -> query }),
                         secret = page == Page.InputPassword,
+                        submitLabel = if (page == Page.SearchInput) "SÖK" else "SPARA",
                         onBack = { viewModel.onBackPressed() },
                         onSave = { value ->
                             when (page) {
@@ -185,9 +186,9 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     )))
                     Page.Player -> {
                         LightBottomBar(items = listOf(
-                            LightBarButton.Text("←", onClick = { viewModel.navigateChapter(false) }),
+                            LightBarButton.Text("←", contentDescription = "Föregående kapitel", onClick = { viewModel.navigateChapter(false) }),
                             LightBarButton.Text("NIVÅ $level", onClick = viewModel::openChapterLevel),
-                            LightBarButton.Text("→", onClick = { viewModel.navigateChapter(true) }),
+                            LightBarButton.Text("→", contentDescription = "Nästa kapitel", onClick = { viewModel.navigateChapter(true) }),
                         ))
                         LightBottomBar(items = listOf(
                             LightBarButton.Text("−15 s", onClick = { viewModel.seek(-15_000) }),

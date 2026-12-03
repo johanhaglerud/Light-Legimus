@@ -77,7 +77,7 @@ def main():
     shot('08-hantera-bocker')
     tap('Sök och lägg till', exact=False)
     type_swedish('harry potter')
-    tap('SPARA')
+    tap('SÖK')
     time.sleep(6)
     shot('09-sokresultat')
     tap('Tillbaka')

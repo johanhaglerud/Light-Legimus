@@ -14,6 +14,7 @@ fun SwedishInput(
     title: String,
     state: TextFieldState,
     secret: Boolean,
+    submitLabel: String = "SPARA",
     onBack: () -> Unit,
     onSave: (String) -> Unit,
 ) {
@@ -44,7 +45,7 @@ fun SwedishInput(
             Key("MELLANSLAG", Modifier.weight(3f)) { state.edit { append(" ") } }
             Key("⌫", Modifier.weight(1f)) { state.edit { if (length > 0) replace(length - 1, length, "") } }
         }
-        LightBottomBar(items = listOf(LightBarButton.Text("SPARA", onClick = { onSave(state.text.toString()) })))
+        LightBottomBar(items = listOf(LightBarButton.Text(submitLabel, onClick = { onSave(state.text.toString()) })))
     }
 }
 

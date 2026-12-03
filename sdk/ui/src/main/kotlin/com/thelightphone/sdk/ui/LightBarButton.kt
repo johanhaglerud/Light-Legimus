@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 
 sealed interface LightBarButton {
@@ -83,8 +85,11 @@ internal fun LightBarButtonView(
 
     when (button) {
         is LightBarButton.Text -> {
+            val described = button.contentDescription?.let { description ->
+                baseModifier.semantics(mergeDescendants = true) { contentDescription = description }
+            } ?: baseModifier
             Box(
-                modifier = baseModifier.height(heightUnits.gridUnitsAsDp()),
+                modifier = described.height(heightUnits.gridUnitsAsDp()),
                 contentAlignment = Alignment.Center,
             ) {
                 LightText(
