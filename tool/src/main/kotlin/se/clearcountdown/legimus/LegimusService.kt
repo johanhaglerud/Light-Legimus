@@ -114,7 +114,7 @@ class LegimusService {
                 val root = smilCache.getOrPut(name) { runCatching { parse(fetch(resource.uri).byteInputStream()) }.getOrNull() }
                     ?: return@flatMap emptyList()
                 root.all("audio").map { it.attributes["src"].orEmpty().substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase() }
-            }.filter { it in audioByName }.distinct()
+            }.filter { it in audioByName }.distinct().toList()
         val orderedUrls = orderedNames.mapNotNull { audioByName[it]?.uri }
         if (orderedUrls.size != audio.size) return BookAudio(audio, chapters)
         val newIndices = orderedUrls.withIndex().associate { it.value to it.index }
