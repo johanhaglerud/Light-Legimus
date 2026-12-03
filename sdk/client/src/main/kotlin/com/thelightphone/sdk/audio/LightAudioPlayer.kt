@@ -349,6 +349,14 @@ class LightAudioPlayer internal constructor(
         }
     }
 
+    /** Selects a queue item and a position within it in one player command. */
+    fun seekTo(index: Int, positionMs: Long) {
+        require(index >= 0) { "Queue index must not be negative" }
+        commands.dispatch { player ->
+            if (index < player.mediaItemCount) player.seekTo(index, positionMs.coerceAtLeast(0L))
+        }
+    }
+
     /** Waits for connection, returning `false` if this player is released first. */
     suspend fun awaitReady(): Boolean = awaitPlayerReady(availability)
 

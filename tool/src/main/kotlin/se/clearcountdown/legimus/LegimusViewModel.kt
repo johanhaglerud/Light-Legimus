@@ -12,44 +12,70 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-enum class Page { Shelf, Settings, TextSize, Login, InputEndpoint, InputUsername, InputPassword, Book, Player }
+enum class Page { Shelf, Settings, TextSize, ChapterLevel, Login, InputUsername, InputPassword, Manage, Search, SearchInput, Remove, Book, Player }
 enum class TextSize(val label: String, val scale: Float) { Standard("Standard", 1f), Large("Större", 1.2f), Largest("Störst", 1.4f) }
 
 class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAudio) : LightViewModel<Unit>() {
     private val service = LegimusService()
+    private val credentials = CredentialStore(data)
     private val player = audio.newPlayer(LightPlayerSpec(usage = LightAudioUsage.Speech, playback = LightAudioPlayback.Detached, cache = null))
     private val sizeKey = stringPreferencesKey("legimus_text_size")
+    private val chapterKey = stringPreferencesKey("legimus_chapter_level")
     val page = MutableStateFlow(Page.Shelf)
     val size = MutableStateFlow(TextSize.Standard)
+    val chapterLevel = MutableStateFlow(2)
     val books = MutableStateFlow<List<Book>>(emptyList())
+    val results = MutableStateFlow<List<Book>>(emptyList())
+    val query = MutableStateFlow("")
     val selected = MutableStateFlow<Book?>(null)
+    val removing = MutableStateFlow<Book?>(null)
+    val chapters = MutableStateFlow<List<Chapter>>(emptyList())
     val loading = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)
     val signedIn = MutableStateFlow(false)
-    val endpoint = MutableStateFlow("https://dod.mtm.se/dodServices/")
     val username = MutableStateFlow("")
     val password = MutableStateFlow("")
     val playing = player.isPlaying
     val position = player.positionMs
     val duration = player.durationMs
     val track = player.currentMediaItemIndex
+    private var loadedBookId: String? = null
+    private var chapterLevelOrigin = Page.Settings
 
     init {
         viewModelScope.launch { data.data.map { it[sizeKey] }.collect { saved ->
             size.value = TextSize.entries.firstOrNull { it.name == saved } ?: TextSize.Standard
         } }
+        viewModelScope.launch { data.data.map { it[chapterKey] }.collect { saved ->
+            chapterLevel.value = saved?.toIntOrNull()?.coerceIn(1, 6) ?: 2
+        } }
+        viewModelScope.launch {
+            val saved = credentials.load() ?: return@launch
+            username.value = saved.first
+            loading.value = true
+            try {
+                books.value = service.bookshelf(LegimusService.ENDPOINT, saved.first, saved.second)
+                signedIn.value = true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message.value = "Automatisk inloggning misslyckades. Logga in igen." }
+            finally { loading.value = false }
+        }
     }
 
     fun setSize(value: TextSize) { viewModelScope.launch { data.edit { it[sizeKey] = value.name }; size.value = value; page.value = Page.Settings } }
+    fun openChapterLevel() { chapterLevelOrigin = page.value; page.value = Page.ChapterLevel }
+    fun setChapterLevel(value: Int) { viewModelScope.launch { data.edit { it[chapterKey] = value.toString() }; chapterLevel.value = value; page.value = chapterLevelOrigin } }
     fun login() {
-        if (endpoint.value.isBlank() || username.value.isBlank() || password.value.isBlank()) {
-            message.value = "Fyll i tjänsteadress, användarnamn och lösenord."
+        if (username.value.isBlank() || password.value.isBlank()) {
+            message.value = "Fyll i användarnamn och lösenord."
             return
         }
         viewModelScope.launch {
             loading.value = true; message.value = null
             try {
-                books.value = service.bookshelf(endpoint.value.trim(), username.value.trim(), password.value)
+                val account = username.value.trim()
+                books.value = service.bookshelf(LegimusService.ENDPOINT, account, password.value)
+                credentials.save(account, password.value)
                 signedIn.value = true
                 password.value = ""
                 page.value = Page.Shelf
@@ -58,25 +84,72 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             finally { loading.value = false }
         }
     }
-    fun signOut() { books.value = emptyList(); signedIn.value = false; password.value = ""; page.value = Page.Settings }
+    fun signOut() {
+        player.stop(); service.signOut(); loadedBookId = null
+        books.value = emptyList(); results.value = emptyList(); signedIn.value = false
+        password.value = ""; username.value = ""; page.value = Page.Settings
+        viewModelScope.launch { credentials.clear() }
+    }
+    fun search() {
+        val clean = query.value.trim()
+        if (clean.length < 2) { message.value = "Skriv minst två tecken."; return }
+        viewModelScope.launch {
+            loading.value = true; message.value = null; results.value = emptyList(); page.value = Page.Search
+            try { results.value = service.search(clean) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message.value = e.message ?: "Sökningen misslyckades." }
+            finally { loading.value = false }
+        }
+    }
+    fun add(book: Book) { viewModelScope.launch {
+        loading.value = true; message.value = null
+        try { books.value = service.add(book); message.value = "Tillagd i bokhyllan." }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { message.value = e.message ?: "Kunde inte lägga till boken." }
+        finally { loading.value = false }
+    } }
+    fun remove() { val book = removing.value ?: return; viewModelScope.launch {
+        loading.value = true; message.value = null
+        try {
+            if (loadedBookId == book.id) { player.stop(); loadedBookId = null; chapters.value = emptyList() }
+            books.value = service.remove(book); removing.value = null; page.value = Page.Manage
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { message.value = e.message ?: "Kunde inte ta bort boken." }
+        finally { loading.value = false }
+    } }
     fun open(book: Book) { selected.value = book; message.value = null; page.value = Page.Book }
     fun play() {
         val book = selected.value ?: return
+        if (loadedBookId == book.id) { page.value = Page.Player; player.play(); return }
         viewModelScope.launch {
             loading.value = true; message.value = null
             try {
-                val resources = service.audio(endpoint.value, book)
+                val resources = service.audio(LegimusService.ENDPOINT, book)
                 check(player.awaitReady()) { "Ljudspelaren är inte tillgänglig." }
                 player.setMediaQueue(resources.urls.mapIndexed { index, url ->
                     LightAudioItem(id = "${book.id}:$index", source = LightAudioSource.UrlSource(url),
                         usage = LightAudioUsage.Speech, metadata = LightMediaMetadata(book.title, book.author))
                 })
+                chapters.value = resources.chapters
+                loadedBookId = book.id
                 page.value = Page.Player
                 player.play()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message.value = e.message ?: "Kunde inte spela boken." }
             finally { loading.value = false }
         }
+    }
+    fun currentChapter(): Chapter? = chapters.value.lastOrNull { it.trackIndex < track.value ||
+        (it.trackIndex == track.value && it.positionMs <= position.value) }
+    fun navigateChapter(forward: Boolean) {
+        val options = chapters.value.filter { it.level <= chapterLevel.value }
+        if (options.isEmpty()) return
+        val current = options.indexOfLast { it.trackIndex < track.value ||
+            (it.trackIndex == track.value && it.positionMs <= position.value) }
+        val target = if (forward) options.getOrNull(current + 1)
+            else if (current >= 0 && options[current].trackIndex == track.value && position.value - options[current].positionMs > 3000) options[current]
+            else options.getOrNull(current - 1)
+        target?.let { player.seekTo(it.trackIndex, it.positionMs) }
     }
     fun togglePlayback() { if (playing.value) player.pause() else player.play() }
     fun seek(deltaMs: Long) { player.seekTo((position.value + deltaMs).coerceIn(0, duration.value.coerceAtLeast(0))) }
@@ -85,8 +158,11 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             Page.Shelf -> return false
             Page.Settings, Page.Book -> Page.Shelf
             Page.Player -> Page.Book
-            Page.TextSize, Page.Login -> Page.Settings
-            Page.InputEndpoint, Page.InputUsername, Page.InputPassword -> Page.Login
+            Page.TextSize, Page.Login, Page.Manage -> Page.Settings
+            Page.ChapterLevel -> chapterLevelOrigin
+            Page.InputUsername, Page.InputPassword -> Page.Login
+            Page.Search, Page.Remove -> Page.Manage
+            Page.SearchInput -> Page.Search
         }
         message.value = null
         return true

@@ -1,6 +1,7 @@
 package se.clearcountdown.legimus
 
 import android.util.Xml
+import android.text.Html
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -10,9 +11,11 @@ import java.net.URL
 
 /** A small DAISY Online Delivery Protocol v1 bookshelf client. */
 data class Book(val id: String, val title: String, val author: String)
-data class BookAudio(val urls: List<String>)
+data class Chapter(val title: String, val level: Int, val trackIndex: Int, val positionMs: Long)
+data class BookAudio(val urls: List<String>, val chapters: List<Chapter>)
 
 class LegimusService {
+    companion object { const val ENDPOINT = "https://dod.mtm.se/dodServices/" }
     private val cookies = linkedMapOf<String, String>()
 
     suspend fun bookshelf(endpoint: String, username: String, password: String): List<Book> = withContext(Dispatchers.IO) {
@@ -39,7 +42,86 @@ class LegimusService {
         val audio = resources.filter { it.mimeType.equals("audio/mpeg", true) || it.localURI.endsWith(".mp3", true) }
             .map { it.uri }
         check(audio.isNotEmpty()) { "Boken saknar ljudfiler som spelaren kan använda." }
-        BookAudio(audio)
+        val chapters = runCatching { chapters(resources, audio) }.getOrDefault(emptyList())
+            .ifEmpty { audio.indices.map { Chapter("Del ${it + 1}", 1, it, 0) } }
+        BookAudio(audio, chapters)
+    }
+
+    suspend fun search(query: String): List<Book> = withContext(Dispatchers.IO) {
+        check(cookies.isNotEmpty()) { "Logga in igen för att söka." }
+        val response = call(ENDPOINT, "getQuestions", "<userResponses><userResponse questionID=\"searchFreetext\" value=\"${escape(query)}\"/></userResponses>")
+        val listId = response.first("contentListRef") ?: return@withContext emptyList()
+        call(ENDPOINT, "getContentList", "<id>${escape(listId)}</id><firstItem>0</firstItem><lastItem>49</lastItem>").books()
+    }
+
+    suspend fun add(book: Book): List<Book> = withContext(Dispatchers.IO) {
+        check(call(ENDPOINT, "issueContent", "<contentID>${escape(book.id)}</contentID>").first("issueContentResult") == "true") { "Boken kunde inte läggas till." }
+        refresh()
+    }
+
+    suspend fun remove(book: Book): List<Book> = withContext(Dispatchers.IO) {
+        check(call(ENDPOINT, "returnContent", "<contentID>${escape(book.id)}</contentID>").first("returnContentResult") == "true") { "Boken kunde inte tas bort." }
+        refresh()
+    }
+
+    suspend fun refresh(): List<Book> = withContext(Dispatchers.IO) {
+        call(ENDPOINT, "getContentList", "<id>issued</id><firstItem>0</firstItem><lastItem>-1</lastItem>").books()
+    }
+
+    fun signOut() { cookies.clear() }
+
+    private fun chapters(resources: List<AudioResource>, audio: List<String>): List<Chapter> {
+        val ncc = resources.firstOrNull { it.localURI.substringAfterLast('/').equals("ncc.html", true) } ?: return emptyList()
+        val html = fetch(ncc.uri)
+        val headings = Regex("(?is)<h([1-6])\\b[^>]*>(.*?)</h[1-6]>")
+        val href = Regex("(?is)\\bhref\\s*=\\s*['\"]([^'\"]+)['\"]")
+        val tags = Regex("(?s)<[^>]*>")
+        val smilFiles = resources.filter { it.localURI.endsWith(".smil", true) }
+            .associateBy { it.localURI.substringAfterLast('/').lowercase() }
+        val audioIndices = resources.filter { it.uri in audio }.mapIndexed { index, resource ->
+            resource.localURI.substringAfterLast('/').lowercase() to index
+        }.toMap()
+        val smilCache = mutableMapOf<String, XmlNode?>()
+        return headings.findAll(html).mapNotNull { match ->
+            val ref = href.find(match.groupValues[2])?.groupValues?.get(1) ?: return@mapNotNull null
+            val smilName = ref.substringBefore('#').substringAfterLast('/').lowercase()
+            val resource = smilFiles[smilName] ?: return@mapNotNull null
+            val root = smilCache.getOrPut(smilName) { runCatching { parse(fetch(resource.uri).byteInputStream()) }.getOrNull() }
+                ?: return@mapNotNull null
+            val target = ref.substringAfter('#', "")
+            val pars = root.all("par")
+            val par = pars.firstOrNull { it.attributes["id"] == target || it.find("text")?.attributes?.get("id") == target }
+                ?: pars.firstOrNull() ?: return@mapNotNull null
+            val segment = par.find("audio") ?: return@mapNotNull null
+            val audioName = segment.attributes["src"].orEmpty().substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
+            val index = audioIndices[audioName] ?: return@mapNotNull null
+            val title = Html.fromHtml(tags.replace(match.groupValues[2], " "), Html.FROM_HTML_MODE_LEGACY).toString().trim()
+            Chapter(title.ifBlank { "Del ${index + 1}" }, match.groupValues[1].toInt(), index,
+                parseTime(segment.attributes["clip-begin"] ?: segment.attributes["clipBegin"]))
+        }.distinctBy { it.trackIndex to it.positionMs }.toList()
+    }
+
+    private fun fetch(uri: String): String {
+        check(uri.startsWith("https://")) { "Ogiltig bokresurs." }
+        val connection = URL(uri).openConnection() as HttpURLConnection
+        connection.connectTimeout = 8000
+        connection.readTimeout = 8000
+        try {
+            check(connection.responseCode in 200..299) { "Bokresursen kunde inte hämtas." }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally { connection.disconnect() }
+    }
+
+    private fun parseTime(value: String?): Long {
+        val clean = value.orEmpty().removePrefix("npt=").removeSuffix("s")
+        val parts = clean.split(':')
+        val seconds = when (parts.size) {
+            1 -> parts[0].toDoubleOrNull()
+            2 -> parts[0].toDoubleOrNull()?.times(60)?.plus(parts[1].toDoubleOrNull() ?: return 0)
+            3 -> parts[0].toDoubleOrNull()?.times(3600)?.plus((parts[1].toDoubleOrNull() ?: return 0) * 60)?.plus(parts[2].toDoubleOrNull() ?: return 0)
+            else -> null
+        }
+        return ((seconds ?: 0.0) * 1000).toLong().coerceAtLeast(0)
     }
 
     private fun call(endpoint: String, operation: String, args: String): XmlNode {
@@ -76,6 +158,7 @@ private data class AudioResource(val uri: String, val localURI: String, val mime
 
 private data class XmlNode(val name: String, val attributes: Map<String, String> = emptyMap(), val children: MutableList<XmlNode> = mutableListOf(), var text: String = "") {
     fun find(target: String): XmlNode? = if (name == target) this else children.firstNotNullOfOrNull { it.find(target) }
+    fun all(target: String): List<XmlNode> = (if (name == target) listOf(this) else emptyList()) + children.flatMap { it.all(target) }
     fun first(target: String): String? = find(target)?.text?.trim()?.ifBlank { null }
     fun books(): List<Book> {
         val items = mutableListOf<XmlNode>()
