@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: ubuntu-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -29,9 +29,8 @@ jobs:
           target: default
           profile: pixel_2
           ram-size: 2048M
-          disable-hardware-acceleration: true
           emulator-boot-timeout: 1800
-          emulator-options: -accel off -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             adb install tool/build/outputs/apk/debug/*.apk
             python3 .github/scripts/capture_screens.py
