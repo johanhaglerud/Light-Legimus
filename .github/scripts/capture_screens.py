@@ -103,6 +103,9 @@ def main():
     tap('SPELA')
     time.sleep(2)
     shot('12-spelare')
+    tap('Tillbaka')
+    time.sleep(2)
+    shot('11-bok')
     print('Screen capture complete', flush=True)
 
 if __name__ == '__main__':
