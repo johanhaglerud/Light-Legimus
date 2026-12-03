@@ -24,3 +24,30 @@ jobs:
         with:
           name: light-legimus-debug
           path: tool/build/outputs/apk/debug/*.apk
+
+  screenshots:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/legimus-daisy-navigation'
+    needs: android
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: light-legimus-debug
+          path: apk
+      - name: Capture screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: |
+            adb install apk/*.apk
+            python3 .github/scripts/capture_screens.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legimus-screenshots
+          path: screenshots/*.png
