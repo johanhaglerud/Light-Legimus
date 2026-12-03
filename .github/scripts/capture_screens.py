@@ -7,7 +7,7 @@ OUT = Path('screenshots')
 OUT.mkdir(exist_ok=True)
 
 def adb(*args):
-    return subprocess.check_output(['adb', *args], stderr=subprocess.STDOUT)
+    return subprocess.check_output(['adb', *args], stderr=subprocess.STDOUT, timeout=30)
 
 def nodes():
     raw = adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml')
@@ -49,8 +49,10 @@ def type_swedish(value):
         tap(char)
 
 def main():
+    print('Starting emulator screen capture', flush=True)
     adb('shell', 'wm', 'size', '1080x2400')
     adb('shell', 'monkey', '-p', 'se.clearcountdown.legimus', '1')
+    print('App launched', flush=True)
     time.sleep(4)
     shot('01-bokhylla-utan-inloggning')
     tap('Inställningar')
