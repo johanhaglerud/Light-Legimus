@@ -60,7 +60,6 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/legimus-screens"
           cd "$RUNNER_TEMP/legimus-screens"
           git switch --orphan screenshots/v0.3.0
-          git rm -rf .
           cp "$GITHUB_WORKSPACE"/screenshots/*.png .
           git add '*.png'
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish Legimus 0.3.0 demo screens'
@@ -81,7 +80,6 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/legimus-download"
           cd "$RUNNER_TEMP/legimus-download"
           git switch --orphan downloads/v0.3.0-test
-          git rm -rf .
           cp "$GITHUB_WORKSPACE"/apk/*.apk Light-Legimus-0.3.0-test.apk
           printf '%s\n' 'Signed with the public Light SDK development key; test build only.' > developer-key.txt
           git add Light-Legimus-0.3.0-test.apk developer-key.txt

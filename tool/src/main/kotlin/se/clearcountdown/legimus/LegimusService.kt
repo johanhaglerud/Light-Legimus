@@ -97,7 +97,9 @@ class LegimusService {
                 ?: return@mapNotNull null
             val target = ref.substringAfter('#', "")
             val pars = root.all("par")
-            val par = pars.firstOrNull { it.attributes["id"] == target || it.find("text")?.attributes?.get("id") == target }
+            val par = pars.firstOrNull { it.attributes["id"] == target || it.find("text")?.attributes?.get("id") == target ||
+                it.find("audio")?.attributes?.get("id") == target }
+                ?: root.findId(target)?.find("par")
                 ?: pars.firstOrNull() ?: return@mapNotNull null
             val segment = par.find("audio") ?: return@mapNotNull null
             val audioName = segment.attributes["src"].orEmpty().substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
@@ -178,6 +180,8 @@ private data class AudioResource(val uri: String, val localURI: String, val mime
 
 private data class XmlNode(val name: String, val attributes: Map<String, String> = emptyMap(), val children: MutableList<XmlNode> = mutableListOf(), var text: String = "") {
     fun find(target: String): XmlNode? = if (name == target) this else children.firstNotNullOfOrNull { it.find(target) }
+    fun findId(id: String): XmlNode? = if (id.isNotEmpty() && attributes["id"] == id) this
+        else children.firstNotNullOfOrNull { it.findId(id) }
     fun all(target: String): List<XmlNode> = (if (name == target) listOf(this) else emptyList()) + children.flatMap { it.all(target) }
     fun first(target: String): String? = find(target)?.text?.trim()?.ifBlank { null }
     fun books(): List<Book> {
