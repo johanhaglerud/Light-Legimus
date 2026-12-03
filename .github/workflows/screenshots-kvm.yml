@@ -1,0 +1,48 @@
+name: Capture Legimus screens with KVM
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - name: Download signed test APK
+        run: |
+          curl --fail --location --silent --show-error \
+            'https://raw.githubusercontent.com/johanhaglerud/Light-Legimus/downloads/v0.3.0-test/Light-Legimus-0.3.0-test.apk' \
+            -o legimus-test.apk
+      - name: Capture screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          ram-size: 2048M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install legimus-test.apk
+            python3 .github/scripts/capture_screens.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legimus-screenshots
+          path: screenshots/*.png
+      - name: Publish demo screenshots
+        if: success()
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/legimus-screens"
+          cd "$RUNNER_TEMP/legimus-screens"
+          git switch --orphan screenshots/v0.3.0
+          cp "$GITHUB_WORKSPACE"/screenshots/*.png .
+          git add '*.png'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish Legimus 0.3.0 demo screens'
+          git push origin HEAD:refs/heads/screenshots/v0.3.0 --force
