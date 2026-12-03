@@ -241,6 +241,7 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     private suspend fun savePosition(id: String, index: Int, at: Long) {
         data.edit { it[progressKey(id)] = "$index:$at" }
     }
+    override fun onAppPause() { viewModelScope.launch { savePosition() } }
     override fun onBackPressed(): Boolean {
         page.value = when (page.value) {
             Page.Shelf -> return false
