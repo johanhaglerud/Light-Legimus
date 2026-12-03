@@ -31,7 +31,8 @@ import com.thelightphone.sdk.ui.*
 @InitialScreen
 class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, LegimusViewModel>(activity) {
     override val viewModelClass = LegimusViewModel::class.java
-    override fun createViewModel() = LegimusViewModel(lightContext.dataStore, DefaultLightAudio(activity))
+    override fun createViewModel() = LegimusViewModel(lightContext.dataStore, DefaultLightAudio(activity),
+        previewMode = lightContext.filesDir.resolve("screenshot-fixture").exists())
 
     @Composable override fun Content() {
         val page by viewModel.page.collectAsState()
@@ -47,8 +48,8 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
         val message by viewModel.message.collectAsState()
         val signedIn by viewModel.signedIn.collectAsState()
         val playing by viewModel.playing.collectAsState()
-        val position by viewModel.position.collectAsState()
-        val duration by viewModel.duration.collectAsState()
+        val position by viewModel.displayPosition.collectAsState()
+        val duration by viewModel.displayDuration.collectAsState()
         val colors by LightThemeController.colors.collectAsState()
         if (page in listOf(Page.InputUsername, Page.InputPassword, Page.SearchInput)) {
             key(page) {

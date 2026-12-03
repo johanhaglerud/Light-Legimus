@@ -10,6 +10,7 @@ import com.thelightphone.sdk.audio.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -17,7 +18,8 @@ import kotlinx.coroutines.launch
 enum class Page { Shelf, Settings, TextSize, ChapterLevel, Login, InputUsername, InputPassword, Manage, Search, SearchInput, Remove, Book, Player }
 enum class TextSize(val label: String, val scale: Float) { Standard("Standard", 1f), Large("Större", 1.2f), Largest("Störst", 1.4f) }
 
-class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAudio) : LightViewModel<Unit>() {
+class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAudio,
+                       private val previewMode: Boolean = false) : LightViewModel<Unit>() {
     private val service = LegimusService()
     private val credentials = CredentialStore(data)
     private val player = audio.newPlayer(LightPlayerSpec(usage = LightAudioUsage.Speech, playback = LightAudioPlayback.Detached, cache = null))
@@ -42,10 +44,22 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     val position = player.positionMs
     val duration = player.durationMs
     val track = player.currentMediaItemIndex
+    private val previewPosition = MutableStateFlow(225_000L)
+    val displayPosition: StateFlow<Long> = if (previewMode) previewPosition else position
+    val displayDuration: StateFlow<Long> = if (previewMode) MutableStateFlow(900_000L) else duration
+    private var previewTrack = 0
     private var loadedBookId: String? = null
     private var chapterLevelOrigin = Page.Settings
 
     init {
+        if (previewMode) {
+            books.value = listOf(
+                Book("sample-1", "En bok i bokhyllan", "Författare A"),
+                Book("sample-2", "En annan berättelse", "Författare B"),
+                Book("sample-3", "Den långa resan", "Författare C"),
+            )
+            signedIn.value = true
+        }
         viewModelScope.launch { data.data.map { it[sizeKey] }.collect { saved ->
             size.value = TextSize.entries.firstOrNull { it.name == saved } ?: TextSize.Standard
         } }
@@ -53,6 +67,7 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             chapterLevel.value = saved?.toIntOrNull()?.coerceIn(1, 6) ?: 2
         } }
         viewModelScope.launch {
+            if (previewMode) return@launch
             val saved = credentials.load() ?: return@launch
             username.value = saved.first
             loading.value = true
@@ -106,6 +121,13 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     fun search() {
         val clean = query.value.trim()
         if (clean.length < 2) { message.value = "Skriv minst två tecken."; return }
+        if (previewMode) {
+            page.value = Page.Search
+            results.value = listOf(Book("sample-4", "En bok om rymden", "Författare D"),
+                Book("sample-5", "Fler berättelser", "Författare E"))
+            hasMore.value = false
+            return
+        }
         viewModelScope.launch {
             loading.value = true; message.value = null; results.value = emptyList(); page.value = Page.Search
             try { results.value = service.search(clean); hasMore.value = results.value.size == 50 }
@@ -124,14 +146,16 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
         catch (e: Exception) { message.value = e.message ?: "Kunde inte visa fler böcker." }
         finally { loading.value = false }
     } }
-    fun add(book: Book) { viewModelScope.launch {
+    fun add(book: Book) { if (previewMode) { books.value += book; return }; viewModelScope.launch {
         loading.value = true; message.value = null
         try { books.value = service.add(book); message.value = "Tillagd i bokhyllan." }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { message.value = e.message ?: "Kunde inte lägga till boken." }
         finally { loading.value = false }
     } }
-    fun remove() { val book = removing.value ?: return; viewModelScope.launch {
+    fun remove() { val book = removing.value ?: return
+        if (previewMode) { books.value = books.value.filterNot { it.id == book.id }; page.value = Page.Manage; return }
+        viewModelScope.launch {
         loading.value = true; message.value = null
         try {
             if (loadedBookId == book.id) { player.stop(); loadedBookId = null; chapters.value = emptyList() }
@@ -143,6 +167,12 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     fun open(book: Book) { selected.value = book; message.value = null; page.value = Page.Book }
     fun play() {
         val book = selected.value ?: return
+        if (previewMode) {
+            chapters.value = listOf(Chapter("Kapitel 1", 1, 0, 0), Chapter("Kapitel 2", 2, 0, 200_000),
+                Chapter("Kapitel 3", 2, 0, 450_000))
+            page.value = Page.Player
+            return
+        }
         if (loadedBookId == book.id) { page.value = Page.Player; player.play(); return }
         viewModelScope.launch {
             loading.value = true; message.value = null
@@ -167,20 +197,32 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             finally { loading.value = false }
         }
     }
-    fun currentChapter(): Chapter? = chapters.value.lastOrNull { it.trackIndex < track.value ||
-        (it.trackIndex == track.value && it.positionMs <= position.value) }
+    fun currentChapter(): Chapter? {
+        val index = if (previewMode) previewTrack else track.value
+        val at = displayPosition.value
+        return chapters.value.lastOrNull { it.trackIndex < index ||
+            (it.trackIndex == index && it.positionMs <= at) }
+    }
     fun navigateChapter(forward: Boolean) {
         val options = chapters.value.filter { it.level <= chapterLevel.value }
         if (options.isEmpty()) return
-        val current = options.indexOfLast { it.trackIndex < track.value ||
-            (it.trackIndex == track.value && it.positionMs <= position.value) }
+        val index = if (previewMode) previewTrack else track.value
+        val at = displayPosition.value
+        val current = options.indexOfLast { it.trackIndex < index ||
+            (it.trackIndex == index && it.positionMs <= at) }
         val target = if (forward) options.getOrNull(current + 1)
-            else if (current >= 0 && options[current].trackIndex == track.value && position.value - options[current].positionMs > 3000) options[current]
+            else if (current >= 0 && options[current].trackIndex == index && at - options[current].positionMs > 3000) options[current]
             else options.getOrNull(current - 1)
-        target?.let { player.seekTo(it.trackIndex, it.positionMs) }
+        target?.let {
+            if (previewMode) { previewTrack = it.trackIndex; previewPosition.value = it.positionMs }
+            else player.seekTo(it.trackIndex, it.positionMs)
+        }
     }
     fun togglePlayback() { if (playing.value) player.pause() else player.play() }
-    fun seek(deltaMs: Long) { player.seekTo((position.value + deltaMs).coerceIn(0, duration.value.coerceAtLeast(0))) }
+    fun seek(deltaMs: Long) {
+        if (previewMode) previewPosition.value = (previewPosition.value + deltaMs).coerceIn(0, displayDuration.value)
+        else player.seekTo((position.value + deltaMs).coerceIn(0, duration.value.coerceAtLeast(0)))
+    }
     private fun progressKey(id: String) = stringPreferencesKey("legimus_progress_$id")
     private suspend fun savePosition() {
         val id = loadedBookId ?: return
