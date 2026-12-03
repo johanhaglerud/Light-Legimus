@@ -44,9 +44,8 @@ class LegimusService {
         val audio = resources.filter { it.mimeType.equals("audio/mpeg", true) || it.localURI.endsWith(".mp3", true) }
             .map { it.uri }
         check(audio.isNotEmpty()) { "Boken saknar ljudfiler som spelaren kan använda." }
-        val chapters = runCatching { chapters(resources, audio) }.getOrDefault(emptyList())
-            .ifEmpty { audio.indices.map { Chapter("Del ${it + 1}", 1, it, 0) } }
-        BookAudio(audio, chapters)
+        runCatching { navigation(resources, audio) }.getOrNull()?.takeIf { it.chapters.isNotEmpty() }
+            ?: BookAudio(audio, audio.indices.map { Chapter("Del ${it + 1}", 1, it, 0) })
     }
 
     suspend fun search(query: String): List<Book> = withContext(Dispatchers.IO) {
@@ -77,8 +76,9 @@ class LegimusService {
 
     fun signOut() { cookies.clear(); searchListId = null }
 
-    private fun chapters(resources: List<AudioResource>, audio: List<String>): List<Chapter> {
-        val ncc = resources.firstOrNull { it.localURI.substringAfterLast('/').equals("ncc.html", true) } ?: return emptyList()
+    private fun navigation(resources: List<AudioResource>, audio: List<String>): BookAudio {
+        val ncc = resources.firstOrNull { it.localURI.substringAfterLast('/').equals("ncc.html", true) }
+            ?: return BookAudio(audio, emptyList())
         val html = fetch(ncc.uri)
         val headings = Regex("(?is)<h([1-6])\\b[^>]*>(.*?)</h[1-6]>")
         val href = Regex("(?is)\\bhref\\s*=\\s*['\"]([^'\"]+)['\"]")
@@ -89,7 +89,7 @@ class LegimusService {
             resource.localURI.substringAfterLast('/').lowercase() to index
         }.toMap()
         val smilCache = mutableMapOf<String, XmlNode?>()
-        return headings.findAll(html).mapNotNull { match ->
+        val chapters = headings.findAll(html).mapNotNull { match ->
             val ref = href.find(match.groupValues[2])?.groupValues?.get(1) ?: return@mapNotNull null
             val smilName = ref.substringBefore('#').substringAfterLast('/').lowercase()
             val resource = smilFiles[smilName] ?: return@mapNotNull null
@@ -106,6 +106,19 @@ class LegimusService {
             Chapter(title.ifBlank { "Del ${index + 1}" }, match.groupValues[1].toInt(), index,
                 parseTime(segment.attributes["clip-begin"] ?: segment.attributes["clipBegin"]))
         }.distinctBy { it.trackIndex to it.positionMs }.toList()
+        val audioByName = resources.filter { it.uri in audio }
+            .associateBy { it.localURI.substringAfterLast('/').lowercase() }
+        val orderedNames = href.findAll(html).map { it.groupValues[1].substringBefore('#').substringAfterLast('/').lowercase() }
+            .filter { it in smilFiles }.distinct().flatMap { name ->
+                val resource = smilFiles[name] ?: return@flatMap emptyList()
+                val root = smilCache.getOrPut(name) { runCatching { parse(fetch(resource.uri).byteInputStream()) }.getOrNull() }
+                    ?: return@flatMap emptyList()
+                root.all("audio").map { it.attributes["src"].orEmpty().substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase() }
+            }.filter { it in audioByName }.distinct()
+        val orderedUrls = orderedNames.mapNotNull { audioByName[it]?.uri }
+        if (orderedUrls.size != audio.size) return BookAudio(audio, chapters)
+        val newIndices = orderedUrls.withIndex().associate { it.value to it.index }
+        return BookAudio(orderedUrls, chapters.map { it.copy(trackIndex = newIndices[audio[it.trackIndex]] ?: it.trackIndex) })
     }
 
     private fun fetch(uri: String): String {

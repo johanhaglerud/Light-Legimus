@@ -99,10 +99,11 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             try {
                 val account = username.value.trim()
                 books.value = service.bookshelf(LegimusService.ENDPOINT, account, password.value)
-                credentials.save(account, password.value)
+                val remembered = runCatching { credentials.save(account, password.value) }.isSuccess
                 signedIn.value = true
                 password.value = ""
                 page.value = Page.Shelf
+                if (!remembered) message.value = "Inloggad, men uppgifterna kunde inte sparas på telefonen."
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message.value = e.message ?: "Kunde inte hämta bokhyllan." }
             finally { loading.value = false }

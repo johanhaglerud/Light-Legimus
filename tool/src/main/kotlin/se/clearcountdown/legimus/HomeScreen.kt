@@ -137,8 +137,8 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                             Page.Search -> {
                                 LightTextField(label = "Bok", value = query, placeholder = "Skriv en titel", onClick = { viewModel.page.value = Page.SearchInput })
                                 when {
-                                    loading -> LightText("Söker…", variant = LightTextVariant.Copy)
-                                    message != null -> ShelfRow("Försök igen") { viewModel.search() }
+                                    loading && results.isEmpty() -> LightText("Söker…", variant = LightTextVariant.Copy)
+                                    message != null && results.isEmpty() -> ShelfRow("Försök igen") { viewModel.search() }
                                     query.isNotBlank() && results.isEmpty() -> LightText("Inga träffar. Prova en annan titel.", variant = LightTextVariant.Copy)
                                 }
                                 results.forEach { book -> key(book.id) {
