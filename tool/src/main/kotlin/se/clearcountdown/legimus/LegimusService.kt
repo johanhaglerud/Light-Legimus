@@ -38,8 +38,7 @@ class LegimusService {
     suspend fun audio(endpoint: String, book: Book): BookAudio = withContext(Dispatchers.IO) {
         check(cookies.isNotEmpty()) { "Logga in igen för att lyssna." }
         val id = "<contentID>${escape(book.id)}</contentID>"
-        call(endpoint, "getContentMetadata", id)
-        check(call(endpoint, "issueContent", id).first("issueContentResult") == "true") { "Boken kunde inte öppnas." }
+        // Shelf items are already issued; asking to issue them again can fail on DODP servers.
         val resources = call(endpoint, "getContentResources", id).resources()
         val audio = resources.filter { it.mimeType.equals("audio/mpeg", true) || it.localURI.endsWith(".mp3", true) }
             .map { it.uri }
