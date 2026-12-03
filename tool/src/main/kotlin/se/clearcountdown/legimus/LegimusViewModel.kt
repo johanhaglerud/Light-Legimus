@@ -8,7 +8,9 @@ import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.audio.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -26,6 +28,7 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     val chapterLevel = MutableStateFlow(2)
     val books = MutableStateFlow<List<Book>>(emptyList())
     val results = MutableStateFlow<List<Book>>(emptyList())
+    val hasMore = MutableStateFlow(false)
     val query = MutableStateFlow("")
     val selected = MutableStateFlow<Book?>(null)
     val removing = MutableStateFlow<Book?>(null)
@@ -60,6 +63,12 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             catch (_: Exception) { message.value = "Automatisk inloggning misslyckades. Logga in igen." }
             finally { loading.value = false }
         }
+        viewModelScope.launch {
+            while (true) {
+                delay(10_000)
+                savePosition()
+            }
+        }
     }
 
     fun setSize(value: TextSize) { viewModelScope.launch { data.edit { it[sizeKey] = value.name }; size.value = value; page.value = Page.Settings } }
@@ -85,6 +94,10 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
         }
     }
     fun signOut() {
+        val lastBook = loadedBookId
+        val lastIndex = track.value
+        val lastPosition = position.value
+        if (lastBook != null && lastIndex >= 0) viewModelScope.launch { savePosition(lastBook, lastIndex, lastPosition) }
         player.stop(); service.signOut(); loadedBookId = null
         books.value = emptyList(); results.value = emptyList(); signedIn.value = false
         password.value = ""; username.value = ""; page.value = Page.Settings
@@ -95,12 +108,22 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
         if (clean.length < 2) { message.value = "Skriv minst två tecken."; return }
         viewModelScope.launch {
             loading.value = true; message.value = null; results.value = emptyList(); page.value = Page.Search
-            try { results.value = service.search(clean) }
+            try { results.value = service.search(clean); hasMore.value = results.value.size == 50 }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { message.value = e.message ?: "Sökningen misslyckades." }
             finally { loading.value = false }
         }
     }
+    fun more() { if (loading.value || !hasMore.value) return; viewModelScope.launch {
+        loading.value = true; message.value = null
+        try {
+            val next = service.searchMore(results.value.size)
+            results.value = (results.value + next).distinctBy { it.id }
+            hasMore.value = next.size == 50
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { message.value = e.message ?: "Kunde inte visa fler böcker." }
+        finally { loading.value = false }
+    } }
     fun add(book: Book) { viewModelScope.launch {
         loading.value = true; message.value = null
         try { books.value = service.add(book); message.value = "Tillagd i bokhyllan." }
@@ -126,10 +149,15 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
             try {
                 val resources = service.audio(LegimusService.ENDPOINT, book)
                 check(player.awaitReady()) { "Ljudspelaren är inte tillgänglig." }
+                savePosition()
+                val saved = data.data.first()[progressKey(book.id)]?.split(':')
+                val savedIndex = saved?.getOrNull(0)?.toIntOrNull()?.takeIf { it in resources.urls.indices } ?: 0
+                val savedPosition = saved?.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0) ?: 0L
                 player.setMediaQueue(resources.urls.mapIndexed { index, url ->
                     LightAudioItem(id = "${book.id}:$index", source = LightAudioSource.UrlSource(url),
                         usage = LightAudioUsage.Speech, metadata = LightMediaMetadata(book.title, book.author))
-                })
+                }, startIndex = savedIndex)
+                if (savedPosition > 0) player.seekTo(savedIndex, savedPosition)
                 chapters.value = resources.chapters
                 loadedBookId = book.id
                 page.value = Page.Player
@@ -153,6 +181,16 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     }
     fun togglePlayback() { if (playing.value) player.pause() else player.play() }
     fun seek(deltaMs: Long) { player.seekTo((position.value + deltaMs).coerceIn(0, duration.value.coerceAtLeast(0))) }
+    private fun progressKey(id: String) = stringPreferencesKey("legimus_progress_$id")
+    private suspend fun savePosition() {
+        val id = loadedBookId ?: return
+        val index = track.value.takeIf { it >= 0 } ?: return
+        val at = position.value.coerceAtLeast(0)
+        savePosition(id, index, at)
+    }
+    private suspend fun savePosition(id: String, index: Int, at: Long) {
+        data.edit { it[progressKey(id)] = "$index:$at" }
+    }
     override fun onBackPressed(): Boolean {
         page.value = when (page.value) {
             Page.Shelf -> return false

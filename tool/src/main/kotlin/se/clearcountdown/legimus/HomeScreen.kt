@@ -39,6 +39,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
         val level by viewModel.chapterLevel.collectAsState()
         val books by viewModel.books.collectAsState()
         val results by viewModel.results.collectAsState()
+        val hasMore by viewModel.hasMore.collectAsState()
         val query by viewModel.query.collectAsState()
         val selected by viewModel.selected.collectAsState()
         val removing by viewModel.removing.collectAsState()
@@ -145,6 +146,9 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                                         if (!added && !loading) viewModel.add(book)
                                     }
                                 } }
+                                if (hasMore) ShelfRow(if (loading) "Hämtar…" else "Visa fler träffar") {
+                                    if (!loading) viewModel.more()
+                                }
                             }
                             Page.Book -> selected?.let { book ->
                                 LightText(book.title, variant = LightTextVariant.Heading)

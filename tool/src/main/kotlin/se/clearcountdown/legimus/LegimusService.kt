@@ -17,12 +17,14 @@ data class BookAudio(val urls: List<String>, val chapters: List<Chapter>)
 class LegimusService {
     companion object { const val ENDPOINT = "https://dod.mtm.se/dodServices/" }
     private val cookies = linkedMapOf<String, String>()
+    private var searchListId: String? = null
 
     suspend fun bookshelf(endpoint: String, username: String, password: String): List<Book> = withContext(Dispatchers.IO) {
         require(endpoint.startsWith("https://")) { "Använd en säker tjänsteadress (https)." }
         val uri = URI(endpoint)
         require(uri.host != null && uri.userInfo == null) { "Ogiltig tjänsteadress." }
         cookies.clear()
+        searchListId = null
         val login = call(endpoint, "logOn", "<username>${escape(username)}</username><password>${escape(password)}</password>")
         if (login.first("logOnResult") != "true") error("Inloggningen misslyckades. Kontrollera dina uppgifter.")
         // DODP v1 requires service attributes before reading-system attributes.
@@ -50,8 +52,13 @@ class LegimusService {
     suspend fun search(query: String): List<Book> = withContext(Dispatchers.IO) {
         check(cookies.isNotEmpty()) { "Logga in igen för att söka." }
         val response = call(ENDPOINT, "getQuestions", "<userResponses><userResponse questionID=\"searchFreetext\" value=\"${escape(query)}\"/></userResponses>")
-        val listId = response.first("contentListRef") ?: return@withContext emptyList()
-        call(ENDPOINT, "getContentList", "<id>${escape(listId)}</id><firstItem>0</firstItem><lastItem>49</lastItem>").books()
+        searchListId = response.first("contentListRef")
+        searchMore(0)
+    }
+
+    suspend fun searchMore(firstItem: Int): List<Book> = withContext(Dispatchers.IO) {
+        val listId = searchListId ?: return@withContext emptyList()
+        call(ENDPOINT, "getContentList", "<id>${escape(listId)}</id><firstItem>$firstItem</firstItem><lastItem>${firstItem + 49}</lastItem>").books()
     }
 
     suspend fun add(book: Book): List<Book> = withContext(Dispatchers.IO) {
@@ -68,7 +75,7 @@ class LegimusService {
         call(ENDPOINT, "getContentList", "<id>issued</id><firstItem>0</firstItem><lastItem>-1</lastItem>").books()
     }
 
-    fun signOut() { cookies.clear() }
+    fun signOut() { cookies.clear(); searchListId = null }
 
     private fun chapters(resources: List<AudioResource>, audio: List<String>): List<Chapter> {
         val ncc = resources.firstOrNull { it.localURI.substringAfterLast('/').equals("ncc.html", true) } ?: return emptyList()
