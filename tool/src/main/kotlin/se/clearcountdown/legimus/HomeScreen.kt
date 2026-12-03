@@ -21,12 +21,13 @@ import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.rememberKeyboardOptions
+import com.thelightphone.sdk.audio.DefaultLightAudio
 import com.thelightphone.sdk.ui.*
 
 @InitialScreen
 class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, LegimusViewModel>(activity) {
     override val viewModelClass = LegimusViewModel::class.java
-    override fun createViewModel() = LegimusViewModel(lightContext.dataStore)
+    override fun createViewModel() = LegimusViewModel(lightContext.dataStore, DefaultLightAudio(activity))
 
     @Composable override fun Content() {
         val page by viewModel.page.collectAsState()
@@ -36,6 +37,10 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
         val loading by viewModel.loading.collectAsState()
         val message by viewModel.message.collectAsState()
         val signedIn by viewModel.signedIn.collectAsState()
+        val playing by viewModel.playing.collectAsState()
+        val position by viewModel.position.collectAsState()
+        val duration by viewModel.duration.collectAsState()
+        val track by viewModel.track.collectAsState()
         val colors by LightThemeController.colors.collectAsState()
         if (page in listOf(Page.InputEndpoint, Page.InputUsername, Page.InputPassword)) {
             val current = when (page) {
@@ -44,23 +49,21 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                 else -> viewModel.password.value
             }
             key(page) {
-            val input = rememberTextFieldState(current)
-            LightTheme(colors = colors) {
-                LightTextInputEditor(
-                    title = when (page) { Page.InputEndpoint -> "Tjänsteadress"; Page.InputUsername -> "Användarnamn"; else -> "Lösenord" },
-                    state = input, keyboardOptionsFlow = rememberKeyboardOptions(), singleLine = true,
-                    initialCaps = false, obscureText = page == Page.InputPassword,
-                    submitLabel = "SPARA", onBack = { viewModel.onBackPressed() },
-                    onSubmit = { value ->
-                        when (page) {
-                            Page.InputEndpoint -> viewModel.endpoint.value = value.toString()
-                            Page.InputUsername -> viewModel.username.value = value.toString()
-                            else -> viewModel.password.value = value.toString()
-                        }
-                        viewModel.page.value = Page.Login
-                    },
-                )
-            }
+                LightTheme(colors = colors) {
+                    SwedishInput(
+                        title = when (page) { Page.InputEndpoint -> "Tjänsteadress"; Page.InputUsername -> "Användarnamn"; else -> "Lösenord" },
+                        state = rememberTextFieldState(current), secret = page == Page.InputPassword,
+                        onBack = { viewModel.onBackPressed() },
+                        onSave = { value ->
+                            when (page) {
+                                Page.InputEndpoint -> viewModel.endpoint.value = value
+                                Page.InputUsername -> viewModel.username.value = value
+                                else -> viewModel.password.value = value
+                            }
+                            viewModel.page.value = Page.Login
+                        },
+                    )
+                }
             }
             return
         }
@@ -72,10 +75,8 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     }),
                     center = LightTopBarCenter.Text(when (page) {
                         Page.Shelf -> "Legimus"; Page.Settings -> "Inställningar"; Page.TextSize -> "Textstorlek"
-                        Page.Login -> "Logga in"; Page.Book -> "Bok"; else -> "Legimus"
+                        Page.Login -> "Logga in"; Page.Book -> "Bok"; Page.Player -> "Spelare"; else -> "Legimus"
                     }),
-                    rightButton = if (page == Page.Shelf) LightBarButton.LightIcon(
-                        icon = LightIcons.SETTINGS, contentDescription = "Inställningar", onClick = { viewModel.page.value = Page.Settings }) else null,
                 )
                 LightScrollView(Modifier.weight(1f).padding(horizontal = 1f.gridUnitsAsDp())) {
                     when (page) {
@@ -88,7 +89,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                                 LightText("Din bokhylla är tom.", variant = LightTextVariant.Copy)
                             } else books.forEach { book ->
                                 ShelfRow(book.title, book.author.ifBlank { null }) {
-                                    viewModel.selected.value = book; viewModel.page.value = Page.Book
+                                    viewModel.open(book)
                                 }
                             }
                         }
@@ -111,13 +112,39 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                             LightText(book.title, variant = LightTextVariant.Heading)
                             if (book.author.isNotBlank()) LightText(book.author, variant = LightTextVariant.Detail)
                         }
+                        Page.Player -> selected?.let { book ->
+                            LightText(book.title, variant = LightTextVariant.Heading)
+                            if (book.author.isNotBlank()) LightText(book.author, variant = LightTextVariant.Detail)
+                            LightText("${clock(position)} / ${clock(duration)}", variant = LightTextVariant.Copy)
+                            LightText("Del ${track + 1} · ${if (playing) "Spelar" else "Pausad"}", variant = LightTextVariant.Detail)
+                        }
                         else -> Unit
                     }
                     message?.let { LightText(it, variant = LightTextVariant.Detail) }
                 }
+                when (page) {
+                    Page.Shelf -> LightBottomBar(items = listOf(LightBarButton.LightIcon(
+                        icon = LightIcons.SETTINGS, contentDescription = "Inställningar",
+                        onClick = { viewModel.page.value = Page.Settings },
+                    )))
+                    Page.Book -> LightBottomBar(items = listOf(LightBarButton.Text(
+                        if (loading) "ÖPPNAR…" else "SPELA", enabled = !loading, onClick = viewModel::play,
+                    )))
+                    Page.Player -> LightBottomBar(items = listOf(
+                        LightBarButton.Text("−15 s", onClick = { viewModel.seek(-15_000) }),
+                        LightBarButton.Text(if (playing) "PAUSA" else "SPELA", onClick = viewModel::togglePlayback),
+                        LightBarButton.Text("+15 s", onClick = { viewModel.seek(15_000) }),
+                    ))
+                    else -> Unit
+                }
             }
         }
     }
+}
+
+private fun clock(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 @Composable private fun ShelfRow(label: String, detail: String? = null, onClick: () -> Unit) {

@@ -10,6 +10,7 @@ import java.net.URL
 
 /** A small DAISY Online Delivery Protocol v1 bookshelf client. */
 data class Book(val id: String, val title: String, val author: String)
+data class BookAudio(val urls: List<String>)
 
 class LegimusService {
     private val cookies = linkedMapOf<String, String>()
@@ -27,6 +28,18 @@ class LegimusService {
         if (attributes.first("setReadingSystemAttributesResult") != "true") error("Tjänsten accepterade inte spelarens inställningar.")
         val result = call(endpoint, "getContentList", "<id>issued</id><firstItem>0</firstItem><lastItem>-1</lastItem>")
         result.books()
+    }
+
+    suspend fun audio(endpoint: String, book: Book): BookAudio = withContext(Dispatchers.IO) {
+        check(cookies.isNotEmpty()) { "Logga in igen för att lyssna." }
+        val id = "<contentID>${escape(book.id)}</contentID>"
+        call(endpoint, "getContentMetadata", id)
+        check(call(endpoint, "issueContent", id).first("issueContentResult") == "true") { "Boken kunde inte öppnas." }
+        val resources = call(endpoint, "getContentResources", id).resources()
+        val audio = resources.filter { it.mimeType.equals("audio/mpeg", true) || it.localURI.endsWith(".mp3", true) }
+            .map { it.uri }
+        check(audio.isNotEmpty()) { "Boken saknar ljudfiler som spelaren kan använda." }
+        BookAudio(audio)
     }
 
     private fun call(endpoint: String, operation: String, args: String): XmlNode {
@@ -59,6 +72,8 @@ class LegimusService {
 private fun escape(value: String) = value.replace("&", "&amp;").replace("<", "&lt;")
     .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
 
+private data class AudioResource(val uri: String, val localURI: String, val mimeType: String)
+
 private data class XmlNode(val name: String, val attributes: Map<String, String> = emptyMap(), val children: MutableList<XmlNode> = mutableListOf(), var text: String = "") {
     fun find(target: String): XmlNode? = if (name == target) this else children.firstNotNullOfOrNull { it.find(target) }
     fun first(target: String): String? = find(target)?.text?.trim()?.ifBlank { null }
@@ -70,6 +85,17 @@ private data class XmlNode(val name: String, val attributes: Map<String, String>
             val id = item.attributes["id"] ?: item.first("id") ?: item.first("contentID") ?: return@mapNotNull null
             Book(id, item.find("label")?.first("text") ?: item.first("title") ?: id, item.first("creator") ?: item.first("author") ?: "")
         }.distinctBy { it.id }
+    }
+    fun resources(): List<AudioResource> {
+        val result = mutableListOf<AudioResource>()
+        fun visit(node: XmlNode) {
+            if (node.name == "resource") {
+                val uri = node.attributes["uri"].orEmpty()
+                if (uri.startsWith("https://")) result += AudioResource(uri, node.attributes["localURI"].orEmpty(), node.attributes["mimeType"].orEmpty())
+            } else node.children.forEach(::visit)
+        }
+        visit(this)
+        return result
     }
 }
 
