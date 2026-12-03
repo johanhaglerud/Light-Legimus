@@ -41,6 +41,7 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
     val username = MutableStateFlow("")
     val password = MutableStateFlow("")
     val playing = player.isPlaying
+    val playbackError: StateFlow<LightAudioError?> = if (previewMode) MutableStateFlow(null) else player.error
     val position = player.positionMs
     val duration = player.durationMs
     val track = player.currentMediaItemIndex
@@ -220,6 +221,12 @@ class LegimusViewModel(private val data: DataStore<Preferences>, audio: LightAud
         }
     }
     fun togglePlayback() { if (playing.value) player.pause() else player.play() }
+    fun retryPlayback() { viewModelScope.launch {
+        savePosition()
+        loadedBookId = null
+        player.stop()
+        play()
+    } }
     fun seek(deltaMs: Long) {
         if (previewMode) previewPosition.value = (previewPosition.value + deltaMs).coerceIn(0, displayDuration.value)
         else player.seekTo((position.value + deltaMs).coerceIn(0, duration.value.coerceAtLeast(0)))

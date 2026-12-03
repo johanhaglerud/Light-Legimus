@@ -26,6 +26,7 @@ import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.audio.DefaultLightAudio
+import com.thelightphone.sdk.audio.LightAudioErrorKind
 import com.thelightphone.sdk.ui.*
 
 @InitialScreen
@@ -48,6 +49,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
         val message by viewModel.message.collectAsState()
         val signedIn by viewModel.signedIn.collectAsState()
         val playing by viewModel.playing.collectAsState()
+        val playbackError by viewModel.playbackError.collectAsState()
         val position by viewModel.displayPosition.collectAsState()
         val duration by viewModel.displayDuration.collectAsState()
         val colors by LightThemeController.colors.collectAsState()
@@ -173,6 +175,17 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                                     LightText(clock(duration), variant = LightTextVariant.Detail)
                                 }
                                 LightText(if (playing) "Spelar" else "Pausad", variant = LightTextVariant.Detail)
+                                playbackError?.let { error ->
+                                    LightText(when (error.kind) {
+                                        LightAudioErrorKind.Source -> "Kunde inte hämta ljudet. Kontrollera anslutningen."
+                                        LightAudioErrorKind.Unsupported -> "Ljudformatet kan inte spelas."
+                                        LightAudioErrorKind.Output -> "Ljudutgången är inte tillgänglig."
+                                        LightAudioErrorKind.Unknown -> "Uppspelningen avbröts."
+                                    }, variant = LightTextVariant.Detail)
+                                    ShelfRow(if (loading) "Öppnar…" else "Försök igen") {
+                                        if (!loading) viewModel.retryPlayback()
+                                    }
+                                }
                             }
                             else -> Unit
                         }
