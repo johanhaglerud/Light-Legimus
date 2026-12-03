@@ -98,8 +98,10 @@ def main():
     tap('Tillbaka')
     # The first book's title is a dynamic result, so select its first accessible row.
     tap('En bok i bokhyllan', exact=False)
+    time.sleep(3)
     shot('11-bok')
     tap('SPELA')
+    time.sleep(2)
     shot('12-spelare')
     print('Screen capture complete', flush=True)
 

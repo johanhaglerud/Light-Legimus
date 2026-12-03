@@ -109,8 +109,8 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                                 }
                             }
                             Page.Settings -> {
-                                ShelfRow("Textstorlek", status = size.label) { viewModel.page.value = Page.TextSize }
-                                ShelfRow("Navigeringsnivå", status = "Nivå $level") { viewModel.openChapterLevel() }
+                                ShelfRow("Textstorlek", detail = size.label) { viewModel.page.value = Page.TextSize }
+                                ShelfRow("Navigeringsnivå", detail = "Nivå $level") { viewModel.openChapterLevel() }
                                 ShelfRow("Hantera böcker") { viewModel.page.value = if (signedIn) Page.Manage else Page.Login }
                                 ShelfRow(if (signedIn) "Logga ut" else "Logga in") {
                                     if (signedIn) viewModel.signOut() else viewModel.page.value = Page.Login
@@ -186,6 +186,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                                         if (!loading) viewModel.retryPlayback()
                                     }
                                 }
+                                LightText("Navigeringsnivå $level", variant = LightTextVariant.Detail)
                             }
                             else -> Unit
                         }
@@ -200,13 +201,13 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     Page.Player -> {
                         LightBottomBar(items = listOf(
                             LightBarButton.Text("←", contentDescription = "Föregående kapitel", onClick = { viewModel.navigateChapter(false) }),
-                            LightBarButton.Text("NIVÅ $level", onClick = viewModel::openChapterLevel),
                             LightBarButton.Text("→", contentDescription = "Nästa kapitel", onClick = { viewModel.navigateChapter(true) }),
                         ))
                         LightBottomBar(items = listOf(
-                            LightBarButton.Text("−15 s", onClick = { viewModel.seek(-15_000) }),
-                            LightBarButton.Text(if (playing) "PAUSA" else "SPELA", onClick = viewModel::togglePlayback),
-                            LightBarButton.Text("+15 s", onClick = { viewModel.seek(15_000) }),
+                            LightBarButton.LightIcon(LightIcons.SKIP_BACKWARD_FIFTEEN, contentDescription = "15 sekunder bakåt", onClick = { viewModel.seek(-15_000) }),
+                            LightBarButton.LightIcon(if (playing) LightIcons.PAUSE else LightIcons.PLAY,
+                                contentDescription = if (playing) "Pausa" else "Spela", onClick = viewModel::togglePlayback),
+                            LightBarButton.LightIcon(LightIcons.SKIP_FORWARD_FIFTEEN, contentDescription = "15 sekunder framåt", onClick = { viewModel.seek(15_000) }),
                         ))
                     }
                     else -> Unit
@@ -243,6 +244,7 @@ private fun clock(ms: Long): String {
             }
             detail?.let { LightText(it, variant = LightTextVariant.Detail) }
         }
-        status?.let { LightText(it, variant = LightTextVariant.Detail) }
+        status?.let { LightText(it, variant = LightTextVariant.Fine,
+            modifier = Modifier.padding(start = 0.5f.gridUnitsAsDp())) }
     }
 }
