@@ -59,7 +59,7 @@ def type_swedish(value):
 
 def main():
     print('Starting emulator screen capture', flush=True)
-    adb('shell', 'wm', 'size', '1080x2400')
+    adb('shell', 'wm', 'size', '1080x1240')
     adb('shell', 'monkey', '-p', 'se.clearcountdown.legimus', '1')
     print('App launched', flush=True)
     time.sleep(4)
